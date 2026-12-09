@@ -49,6 +49,27 @@ def jit_distributed_available() -> bool:
     return torch.distributed.is_available() and torch.distributed.is_initialized()
 
 
+# Stable integer codes for dtypes that list states can hold, used to agree on a dtype across
+# ranks in a single small collective (instead of sending Python objects). Code ``0`` means that
+# the local rank has no tensor entries for the state. The mapping is fixed so that a code has
+# the same meaning on every rank.
+_LIST_STATE_DTYPE_CODES: dict[torch.dtype, int] = {
+    torch.bool: 1,
+    torch.uint8: 2,
+    torch.int8: 3,
+    torch.int16: 4,
+    torch.int32: 5,
+    torch.int64: 6,
+    torch.float16: 7,
+    torch.bfloat16: 8,
+    torch.float32: 9,
+    torch.float64: 10,
+    torch.complex64: 11,
+    torch.complex128: 12,
+}
+_LIST_STATE_CODE_DTYPES: dict[int, torch.dtype] = {code: dtype for dtype, code in _LIST_STATE_DTYPE_CODES.items()}
+
+
 class Metric(Module, ABC):
     """Base class for all metrics present in the Metrics API.
 
@@ -497,17 +518,84 @@ class Metric(Module, ABC):
                 raise TypeError(f"Unsupported reduce_fn: {reduce_fn}")
             setattr(self, attr, reduced)
 
+    def _resolve_cat_list_dtypes(
+        self, cat_list_attrs: list[str], process_group: Optional[Any] = None
+    ) -> dict[str, Optional[torch.dtype]]:
+        """Agree on the dtype of each ``"cat"``-reduced list state across ranks.
+
+        A rank whose list state is empty has no tensor to infer a dtype from. The default metric
+        dtype is floating point, so padding such an empty state with it would make the gather
+        collectives disagree on dtype (e.g. an integer ``indexes`` state on a rank that never
+        called ``update``). All dtype codes are exchanged in a single ``all_gather`` regardless of
+        how many list states the metric declares, so this adds one constant-size collective.
+
+        Args:
+            cat_list_attrs: names of the list states reduced with ``dim_zero_cat``.
+            process_group: process group to exchange over. Defaults to the world group.
+
+        Returns:
+            Mapping from state name to the dtype used by ranks that hold data, or ``None`` when
+            every rank has an empty list (or distributed is unavailable).
+
+        """
+        if not cat_list_attrs or not jit_distributed_available():
+            return {}
+
+        group = process_group or self.process_group
+        meta_device = torch.device("cpu") if self.compute_on_cpu else self.device
+
+        local_codes = []
+        for attr in cat_list_attrs:
+            state = getattr(self, attr)
+            code = 0
+            if isinstance(state, list) and state and isinstance(state[0], Tensor):
+                code = _LIST_STATE_DTYPE_CODES.get(state[0].dtype, 0)
+            local_codes.append(code)
+        local_codes_tensor = torch.tensor(local_codes, device=meta_device, dtype=torch.long)
+
+        world_size = torch.distributed.get_world_size(group)
+        gathered_codes = [torch.zeros_like(local_codes_tensor) for _ in range(world_size)]
+        torch.distributed.all_gather(gathered_codes, local_codes_tensor, group=group)
+
+        resolved: dict[str, Optional[torch.dtype]] = {}
+        for idx, attr in enumerate(cat_list_attrs):
+            agreed_code = 0
+            # first rank (in group order) that holds data determines the dtype; all data-holding
+            # ranks of a well-formed metric state use the same dtype
+            for rank_codes in gathered_codes:
+                code = int(rank_codes[idx].item())
+                if code != 0:
+                    agreed_code = code
+                    break
+            resolved[attr] = _LIST_STATE_CODE_DTYPES.get(agreed_code)
+        return resolved
+
     def _sync_dist(self, dist_sync_fn: Callable = gather_all_tensors, process_group: Optional[Any] = None) -> None:
         input_dict = {attr: getattr(self, attr) for attr in self._reductions}
+
+        group = process_group or self.process_group
+
+        # List states reduced with "cat" are concatenations of per-update chunks: coalesce each
+        # rank's chunks into a single tensor before gathering so the number of collectives does
+        # not grow with the number of ``update`` calls.
+        cat_list_attrs = [
+            attr
+            for attr, reduction_fn in self._reductions.items()
+            if reduction_fn == dim_zero_cat and isinstance(input_dict[attr], list)
+        ]
+        cat_dtypes = self._resolve_cat_list_dtypes(cat_list_attrs, group)
 
         for attr, reduction_fn in self._reductions.items():
             # pre-concatenate metric states that are lists to reduce number of all_gather operations
             if reduction_fn == dim_zero_cat and isinstance(input_dict[attr], list) and len(input_dict[attr]) > 1:
                 input_dict[attr] = [dim_zero_cat(input_dict[attr])]
 
-            # corner case in distributed settings where a rank has not received any data, create empty to concatenate
+            # corner case in distributed settings where a rank has not received any data, create empty to concatenate.
+            # Use the dtype agreed across ranks rather than the (floating-point) metric dtype so that integer or
+            # boolean list states do not make the gather collectives disagree on dtype.
             if reduction_fn == dim_zero_cat and isinstance(input_dict[attr], list) and len(input_dict[attr]) == 0:
-                input_dict[attr] = [torch.tensor([], device=self.device, dtype=self.dtype)]
+                empty_dtype = cat_dtypes.get(attr) or self.dtype
+                input_dict[attr] = [torch.tensor([], device=self.device, dtype=empty_dtype)]
 
         output_dict = apply_to_collection(
             input_dict,

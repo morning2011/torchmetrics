@@ -1,0 +1,27 @@
+[2026-12-09 02:38:39,710] WARNING in core: flasgger is not installed; serving the static landing page at / and skipping the Swagger UI and /spec.json.
+................s.........ssss.s.ssss......ss...........                 [100%]
+=============================== warnings summary ===============================
+tests/unittests/bases/test_metric.py::test_reset_compute
+tests/unittests/bases/test_metric.py::test_compute[True]
+tests/unittests/bases/test_metric.py::test_compute[False]
+  /srv/fb2/morning2011/0335-torchmetrics-1-499a8c30/src/torchmetrics/utilities/prints.py:43: UserWarning: The ``compute`` method of metric DummyMetricSum was called before the ``update`` method which may lead to errors, as metric states have not yet been updated.
+    warnings.warn(*args, **kwargs)
+
+tests/unittests/bases/test_metric.py: 20 warnings
+  /srv/fb2/shared/py3.12/torch-2.12.1/torch/jit/_script.py:1488: DeprecationWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+tests/unittests/bases/test_metric.py::test_metric_scripts[DummyMetric]
+tests/unittests/bases/test_metric.py::test_metric_scripts[DummyMetricSum]
+tests/unittests/bases/test_metric.py::test_metric_scripts[DummyMetricMultiOutput]
+tests/unittests/bases/test_metric.py::test_metric_scripts[DummyListMetric]
+  /srv/fb2/morning2011/0335-torchmetrics-1-499a8c30/src/torchmetrics/utilities/prints.py:32: DeprecationWarning: This property will be removed in 2.0.0. Use `Metric.updated_called` instead.
+    return fn(*args, **kwargs)
+
+tests/unittests/bases/test_metric.py::test_merge_state_feature_for_different_metrics[AdjustedRandScore-<lambda>-<lambda>]
+  /srv/fb2/morning2011/0335-torchmetrics-1-499a8c30/src/torchmetrics/functional/clustering/utils.py:156: UserWarning: Sparse invariant checks are implicitly disabled. Memory errors (e.g. SEGFAULT) will occur when operating on a sparse tensor which violates the invariants, but checks incur performance overhead. To silence this warning, explicitly opt in or out. See `torch.sparse.check_sparse_tensor_invariants.__doc__` for guidance.  (Triggered internally at /pytorch/aten/src/ATen/Context.cpp:760.)
+    contingency = torch.sparse_coo_tensor(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+44 passed, 12 skipped, 28 warnings in 0.42s
+PYTEST_METRIC_EXIT=0

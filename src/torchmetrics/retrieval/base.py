@@ -128,9 +128,15 @@ class RetrievalMetric(Metric, ABC):
             )
         self.aggregation = aggregation
 
-        self.add_state("indexes", default=[], dist_reduce_fx=None)
-        self.add_state("preds", default=[], dist_reduce_fx=None)
-        self.add_state("target", default=[], dist_reduce_fx=None)
+        # The lists hold one flattened tensor per ``update`` call, but ``compute`` only ever
+        # concatenates them into the full record stream. Declaring the ``"cat"`` reduction makes
+        # ``Metric._sync_dist`` coalesce each rank's list into a single tensor before the
+        # distributed gather, so synchronization issues one collective per state instead of one
+        # per update (which used to deadlock when ranks accumulated different update counts and
+        # scaled poorly with the number of updates).
+        self.add_state("indexes", default=[], dist_reduce_fx="cat")
+        self.add_state("preds", default=[], dist_reduce_fx="cat")
+        self.add_state("target", default=[], dist_reduce_fx="cat")
 
     def update(self, preds: Tensor, target: Tensor, indexes: Tensor) -> None:
         """Check shape, check and convert dtypes, flatten and add to accumulators."""

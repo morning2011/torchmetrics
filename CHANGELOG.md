@@ -39,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Fixed distributed synchronization of retrieval metrics (e.g. `RetrievalMAP`, `RetrievalMRR`, `RetrievalPrecisionRecallCurve`) when ranks accumulated different numbers of updates or a rank never called `update`: their list states now use the `"cat"` reduction, so each rank coalesces all per-update chunks into one tensor and synchronization issues a single gather per state instead of one per update. This removes the collective-count mismatch that deadlocked `compute()` on uneven/empty ranks and makes the communication cost independent of the number of updates; empty list states now join the gather with the dtype agreed across ranks rather than the floating-point metric dtype ([#3336](https://github.com/Lightning-AI/torchmetrics/issues/3336))
 - Fixed `top_k` validation in multiclass classification metrics to reject negative integers and non-integer values ([#3406](https://github.com/Lightning-AI/torchmetrics/pull/3406))
 - Fixed malformed LaTeX in `CLIPScore` and `HausdorffDistance` docstring math so it renders correctly ([#3427](https://github.com/Lightning-AI/torchmetrics/pull/3427))
 

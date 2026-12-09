@@ -1,0 +1,1 @@
+{"value": [{"__tensor__": true, "dtype": "torch.float32", "data": 0.5208333134651184}, {"__tensor__": true, "dtype": "torch.float32", "data": 0.5208333134651184}, {"__tensor__": true, "dtype": "torch.int64", "data": 1}], "elapsed_s": 0.006664944001386175, "counts": [6, 6]}

@@ -185,9 +185,12 @@ class RetrievalPrecisionRecallCurve(Metric):
             )
         self.aggregation = aggregation
 
-        self.add_state("indexes", default=[], dist_reduce_fx=None)
-        self.add_state("preds", default=[], dist_reduce_fx=None)
-        self.add_state("target", default=[], dist_reduce_fx=None)
+        # Same concatenation-only list states as ``RetrievalMetric``: use the ``"cat"`` reduction so
+        # that distributed synchronization coalesces all per-update chunks into a single gather per
+        # state, staying correct (and fast) when ranks run different numbers of updates.
+        self.add_state("indexes", default=[], dist_reduce_fx="cat")
+        self.add_state("preds", default=[], dist_reduce_fx="cat")
+        self.add_state("target", default=[], dist_reduce_fx="cat")
 
     def update(self, preds: Tensor, target: Tensor, indexes: Tensor) -> None:
         """Check shape, check and convert dtypes, flatten and add to accumulators."""

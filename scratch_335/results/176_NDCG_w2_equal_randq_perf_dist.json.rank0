@@ -1,0 +1,1 @@
+{"rank": 0, "ws": 2, "count": 1000, "elapsed_s": 0.020775416000105906, "value": {"__tensor__": true, "dtype": "torch.float32", "data": 0.8977924585342407}}
