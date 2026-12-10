@@ -29,31 +29,29 @@ if not _MATPLOTLIB_AVAILABLE:
 def _final_aggregation(
     means_x: torch.Tensor,
     means_y: torch.Tensor,
-    maxs_abs_x: torch.Tensor,
-    maxs_abs_y: torch.Tensor,
     vars_x: torch.Tensor,
     vars_y: torch.Tensor,
     corrs_xy: torch.Tensor,
     nbs: torch.Tensor,
     eps: float = 1e-10,
-) -> tuple[
-    torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor
-]:
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
     """Aggregate the statistics from multiple devices.
 
     Formula taken from here: `Parallel algorithm for calculating variance
     <https://en.wikipedia.org/wiki/Algorithms_for_calculating_variance#Parallel_algorithm>`_
+
+    Only the fixed-size sufficient statistics (means, centered sums of squares/cross-products and observation counts)
+    are merged, so the amount of data synchronized between processes does not depend on the number of observed
+    samples. Processes that did not see any data contribute zero counts and leave the merged statistics untouched.
 
     We use `eps` to avoid division by zero when `n1` and `n2` are both zero. Generally, the value of `eps` should not
     matter, as if `n1` and `n2` are both zero, all the states will also be zero.
 
     """
     if len(means_x) == 1:
-        return means_x[0], means_y[0], maxs_abs_x[0], maxs_abs_y[0], vars_x[0], vars_y[0], corrs_xy[0], nbs[0]
+        return means_x[0], means_y[0], vars_x[0], vars_y[0], corrs_xy[0], nbs[0]
     mx1 = means_x[0]
     my1 = means_y[0]
-    max1 = maxs_abs_x[0]
-    may1 = maxs_abs_y[0]
     vx1 = vars_x[0]
     vy1 = vars_y[0]
     cxy1 = corrs_xy[0]
@@ -61,8 +59,6 @@ def _final_aggregation(
     for i in range(1, len(means_x)):
         mx2 = means_x[i]
         my2 = means_y[i]
-        max2 = maxs_abs_x[i]
-        may2 = maxs_abs_y[i]
         vx2 = vars_x[i]
         vy2 = vars_y[i]
         cxy2 = corrs_xy[i]
@@ -83,18 +79,14 @@ def _final_aggregation(
         var_y = vy1 + vy2 + n12_b * delta_y**2
         # corr_xy
         corr_xy = cxy1 + cxy2 + n12_b * delta_x * delta_y
-        max_abs_dev_x = torch.maximum(max1, max2)
-        max_abs_dev_y = torch.maximum(may1, may2)
 
         mx1 = mean_x
         my1 = mean_y
-        max1 = max_abs_dev_x
-        may1 = max_abs_dev_y
         vx1 = var_x
         vy1 = var_y
         cxy1 = corr_xy
         n1 = nb
-    return mean_x, mean_y, max_abs_dev_x, max_abs_dev_y, var_x, var_y, corr_xy, nb
+    return mean_x, mean_y, var_x, var_y, corr_xy, nb
 
 
 class PearsonCorrCoef(Metric):
@@ -147,8 +139,6 @@ class PearsonCorrCoef(Metric):
     target: List[Tensor]
     mean_x: Tensor
     mean_y: Tensor
-    max_abs_dev_x: Tensor
-    max_abs_dev_y: Tensor
     var_x: Tensor
     var_y: Tensor
     corr_xy: Tensor
@@ -166,8 +156,6 @@ class PearsonCorrCoef(Metric):
 
         self.add_state("mean_x", default=torch.zeros(self.num_outputs), dist_reduce_fx=None)
         self.add_state("mean_y", default=torch.zeros(self.num_outputs), dist_reduce_fx=None)
-        self.add_state("max_abs_dev_x", default=torch.zeros(self.num_outputs), dist_reduce_fx=None)
-        self.add_state("max_abs_dev_y", default=torch.zeros(self.num_outputs), dist_reduce_fx=None)
         self.add_state("var_x", default=torch.zeros(self.num_outputs), dist_reduce_fx=None)
         self.add_state("var_y", default=torch.zeros(self.num_outputs), dist_reduce_fx=None)
         self.add_state("corr_xy", default=torch.zeros(self.num_outputs), dist_reduce_fx=None)
@@ -178,8 +166,6 @@ class PearsonCorrCoef(Metric):
         (
             self.mean_x,
             self.mean_y,
-            self.max_abs_dev_x,
-            self.max_abs_dev_y,
             self.var_x,
             self.var_y,
             self.corr_xy,
@@ -189,8 +175,6 @@ class PearsonCorrCoef(Metric):
             target=target,
             mean_x=self.mean_x,
             mean_y=self.mean_y,
-            max_abs_dev_x=self.max_abs_dev_x,
-            max_abs_dev_y=self.max_abs_dev_y,
             var_x=self.var_x,
             var_y=self.var_y,
             corr_xy=self.corr_xy,
@@ -202,24 +186,22 @@ class PearsonCorrCoef(Metric):
         """Compute pearson correlation coefficient over state."""
         if (self.num_outputs == 1 and self.mean_x.numel() > 1) or (self.num_outputs > 1 and self.mean_x.ndim > 1):
             # multiple devices, need further reduction
-            _, _, max_abs_dev_x, max_abs_dev_y, var_x, var_y, corr_xy, n_total = _final_aggregation(
+            mean_x, mean_y, var_x, var_y, corr_xy, n_total = _final_aggregation(
                 means_x=self.mean_x,
                 means_y=self.mean_y,
-                maxs_abs_x=self.max_abs_dev_x,
-                maxs_abs_y=self.max_abs_dev_y,
                 vars_x=self.var_x,
                 vars_y=self.var_y,
                 corrs_xy=self.corr_xy,
                 nbs=self.n_total,
             )
         else:
-            max_abs_dev_x = self.max_abs_dev_x
-            max_abs_dev_y = self.max_abs_dev_y
+            mean_x = self.mean_x
+            mean_y = self.mean_y
             var_x = self.var_x
             var_y = self.var_y
             corr_xy = self.corr_xy
             n_total = self.n_total
-        return _pearson_corrcoef_compute(max_abs_dev_x, max_abs_dev_y, var_x, var_y, corr_xy, n_total)
+        return _pearson_corrcoef_compute(mean_x, mean_y, var_x, var_y, corr_xy, n_total)
 
     def plot(
         self, val: Optional[Union[Tensor, Sequence[Tensor]]] = None, ax: Optional[_AX_TYPE] = None

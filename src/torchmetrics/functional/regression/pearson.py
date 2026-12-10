@@ -11,8 +11,6 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-import math
-
 import torch
 from torch import Tensor
 
@@ -26,28 +24,28 @@ def _pearson_corrcoef_update(
     target: Tensor,
     mean_x: Tensor,
     mean_y: Tensor,
-    max_abs_dev_x: Tensor,
-    max_abs_dev_y: Tensor,
     var_x: Tensor,
     var_y: Tensor,
     corr_xy: Tensor,
     num_prior: Tensor,
     num_outputs: int,
-) -> tuple[Tensor, Tensor, Tensor, Tensor, Tensor, Tensor, Tensor, Tensor]:
+) -> tuple[Tensor, Tensor, Tensor, Tensor, Tensor, Tensor]:
     """Update and returns variables required to compute Pearson Correlation Coefficient.
 
     Check for same shape of input tensors.
+
+    Only fixed-size sufficient statistics (means, centered sums of squares/cross-products and the number of
+    observations) are accumulated, so that the state synchronized between processes never grows with the sample
+    size and can be merged exactly using the parallel variance algorithm.
 
     Args:
         preds: estimated scores
         target: ground truth scores
         mean_x: current mean estimate of x tensor
         mean_y: current mean estimate of y tensor
-        max_abs_dev_x: current maximum absolute value of x tensor
-        max_abs_dev_y: current maximum absolute value of y tensor
-        var_x: current variance estimate of x tensor
-        var_y: current variance estimate of y tensor
-        corr_xy: current covariance estimate between x and y tensor
+        var_x: current centered sum of squares of x tensor
+        var_y: current centered sum of squares of y tensor
+        corr_xy: current centered sum of cross-products between x and y tensor
         num_prior: current number of observed observations
         num_outputs: Number of outputs in multioutput setting
 
@@ -83,14 +81,12 @@ def _pearson_corrcoef_update(
         var_y = var_y + batch_var_y + delta_y**2 * correction
 
         corr_xy = corr_xy + batch_cov_xy + delta_x * delta_y * correction
-    max_abs_dev_x = torch.maximum(max_abs_dev_x, torch.max((preds - mx_new).abs(), dim=0)[0])
-    max_abs_dev_y = torch.maximum(max_abs_dev_y, torch.max((target - my_new).abs(), dim=0)[0])
-    return mx_new, my_new, max_abs_dev_x, max_abs_dev_y, var_x, var_y, corr_xy, n_total
+    return mx_new, my_new, var_x, var_y, corr_xy, n_total
 
 
 def _pearson_corrcoef_compute(
-    max_abs_dev_x: Tensor,
-    max_abs_dev_y: Tensor,
+    mean_x: Tensor,
+    mean_y: Tensor,
     var_x: Tensor,
     var_y: Tensor,
     corr_xy: Tensor,
@@ -98,44 +94,50 @@ def _pearson_corrcoef_compute(
 ) -> Tensor:
     """Compute the final pearson correlation based on accumulated statistics.
 
+    The inputs are the merged sufficient statistics (centered sums of squares/cross-products) which are identical
+    regardless of how the observations were split between processes. The correlation therefore does not depend on
+    the number of processes nor on how the data was divided.
+
     Args:
-        max_abs_dev_x: maximum absolute value of x tensor
-        max_abs_dev_y: maximum absolute value of y tensor
-        var_x: variance estimate of x tensor
-        var_y: variance estimate of y tensor
-        corr_xy: covariance estimate between x and y tensor
+        mean_x: mean estimate of x tensor
+        mean_y: mean estimate of y tensor
+        var_x: centered sum of squares of x tensor
+        var_y: centered sum of squares of y tensor
+        corr_xy: centered sum of cross-products between x and y tensor
         nb: number of observations
 
     """
     # prevent overwrite the inputs
-    var_x = var_x / (nb - 1)
-    var_y = var_y / (nb - 1)
-    corr_xy = corr_xy / (nb - 1)
+    var_x = var_x.clone()
+    var_y = var_y.clone()
+    corr_xy = corr_xy.clone()
     # if var_x, var_y is float16 and on cpu, make it bfloat16 as sqrt is not supported for float16
     # on cpu, remove this after https://github.com/pytorch/pytorch/issues/54774 is fixed
     if var_x.dtype == torch.float16 and var_x.device == torch.device("cpu"):
         var_x = var_x.bfloat16()
         var_y = var_y.bfloat16()
-    var_x = var_x * torch.pow(max_abs_dev_x, -2)
-    var_y = var_y * torch.pow(max_abs_dev_y, -2)
-    corr_xy = corr_xy / (max_abs_dev_x * max_abs_dev_y)
-    bound = math.sqrt(torch.finfo(var_x.dtype).eps)
-    if (
-        (var_x < bound).any()
-        or (var_y < bound).any()
-        or ~torch.isfinite(var_x).any()
-        or ~torch.isfinite(var_y).any()
-        or ~torch.isfinite(corr_xy).any()
-    ):
+        corr_xy = corr_xy.bfloat16()
+        mean_x = mean_x.bfloat16()
+        mean_y = mean_y.bfloat16()
+        nb = nb.bfloat16()
+    # A scale-invariant test for (near) constant data. Comparing the centered sum of squares against
+    # `eps * n * mean**2` gives the same decision regardless of the magnitude of the data (and thus regardless of
+    # how it was split across processes), while data that is exactly constant has a sum of squares of zero.
+    bound = torch.finfo(var_x.dtype).eps * nb
+    zero_var_mask = (
+        (var_x <= bound * mean_x**2)
+        | (var_y <= bound * mean_y**2)
+        | ~torch.isfinite(var_x)
+        | ~torch.isfinite(var_y)
+        | ~torch.isfinite(corr_xy)
+    )
+    if zero_var_mask.any():
         rank_zero_warn(
             "The variance of predictions or target is close to zero. This can cause instability in Pearson correlation"
             "coefficient, leading to wrong results. Consider re-scaling the input if possible or computing using a"
             f"larger dtype (currently using {var_x.dtype}). Setting the correlation coefficient to nan.",
             UserWarning,
         )
-    zero_var_mask = (
-        (var_x < bound) | (var_y < bound) | ~torch.isfinite(var_x) | ~torch.isfinite(var_y) | ~torch.isfinite(corr_xy)
-    )
     corrcoef = torch.full_like(corr_xy, float("nan"), device=corr_xy.device, dtype=corr_xy.dtype)
     valid_mask = ~zero_var_mask
     if valid_mask.any():
@@ -154,14 +156,14 @@ def pearson_corrcoef(preds: Tensor, target: Tensor) -> Tensor:
         target: ground truth scores
 
     Example (single output regression):
-        >>> from torchmetrics.functional.regression import pearson_corrcoef
+        >>> from torchmetrics.functional.regression.pearson import pearson_corrcoef
         >>> target = torch.tensor([3, -0.5, 2, 7])
         >>> preds = torch.tensor([2.5, 0.0, 2, 8])
         >>> pearson_corrcoef(preds, target)
         tensor(0.9849)
 
     Example (multi output regression):
-        >>> from torchmetrics.functional.regression import pearson_corrcoef
+        >>> from torchmetrics.functional.regression.pearson import pearson_corrcoef
         >>> target = torch.tensor([[3, -0.5], [2, 7]])
         >>> preds = torch.tensor([[2.5, 0.0], [2, 8]])
         >>> pearson_corrcoef(preds, target)
@@ -172,18 +174,15 @@ def pearson_corrcoef(preds: Tensor, target: Tensor) -> Tensor:
     _temp = torch.zeros(d, dtype=preds.dtype, device=preds.device)
     mean_x, mean_y, var_x = _temp.clone(), _temp.clone(), _temp.clone()
     var_y, corr_xy, nb = _temp.clone(), _temp.clone(), _temp.clone()
-    max_abs_dev_x, max_abs_dev_y = _temp.clone(), _temp.clone()
-    _, _, max_abs_dev_x, max_abs_dev_y, var_x, var_y, corr_xy, nb = _pearson_corrcoef_update(
+    mean_x, mean_y, var_x, var_y, corr_xy, nb = _pearson_corrcoef_update(
         preds=preds,
         target=target,
         mean_x=mean_x,
         mean_y=mean_y,
-        max_abs_dev_x=max_abs_dev_x,
-        max_abs_dev_y=max_abs_dev_y,
         var_x=var_x,
         var_y=var_y,
         corr_xy=corr_xy,
         num_prior=nb,
         num_outputs=1 if preds.ndim == 1 else preds.shape[-1],
     )
-    return _pearson_corrcoef_compute(max_abs_dev_x, max_abs_dev_y, var_x, var_y, corr_xy, nb)
+    return _pearson_corrcoef_compute(mean_x, mean_y, var_x, var_y, corr_xy, nb)
