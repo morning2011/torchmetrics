@@ -213,6 +213,80 @@ def _update_in_sample_chunks(
     return state
 
 
+def _binary_binned_confusion_matrix(
+    preds: Tensor,
+    target: Tensor,
+    thresholds: Tensor,
+) -> Tensor:
+    """Compute the multi-threshold ``2 x 2`` confusion matrix in ``O(N + T)`` memory.
+
+    The binned confusion matrix only depends on the per-sample comparisons ``preds >= threshold``.
+    Materialising the full ``(N, T)`` comparison matrix (as the vectorized implementation does)
+    costs ``N * T`` elements and makes the result depend on which code path a given update
+    batch happens to take in half precision. Instead each score is mapped to the number of
+    sorted thresholds it satisfies with ``torch.searchsorted``, the four counts for every
+    threshold are recovered from one combined histogram and a cumulative sum. All intermediate
+    tensors are ``O(N + T)`` and no ``N x T`` tensor is ever allocated.
+
+    The comparison follows PyTorch's usual type-promotion rules (scores and thresholds are cast
+    to their common dtype), so the returned matrix is exactly the one from
+    ``preds.unsqueeze(-1) >= thresholds.unsqueeze(0)`` for fp32, fp16 and bf16 inputs and is
+    independent of the number and size of the ``update`` calls.
+
+    """
+    len_t = thresholds.numel()
+    if len_t == 0:
+        return thresholds.new_empty((0, 2, 2), dtype=torch.int64)
+
+    thresholds = thresholds.to(device=preds.device)
+
+    # Sort the thresholds so that the suffix counts line up with threshold positions; the
+    # resulting rows are permuted back to the original threshold order at the end.
+    order = torch.argsort(thresholds)
+    sorted_thresholds = thresholds[order]
+
+    common_dtype = torch.result_type(preds, sorted_thresholds)
+    scores = preds.to(common_dtype)
+    edges = sorted_thresholds.to(common_dtype)
+
+    # ``bin_index[j]`` is the number of sorted thresholds ``<=`` score ``j``. Therefore sample
+    # ``j`` is predicted positive at sorted threshold position ``i`` iff ``i < bin_index[j]``,
+    # which is exactly the ``score >= threshold`` comparison (including equality at boundaries).
+    bin_index = torch.searchsorted(edges, scores, right=True)
+    del scores, edges
+
+    # Combined histogram key ``2 * bin_index + label`` with ``label in {0, 1}``. Reuse the
+    # bin-index tensor in place so the largest temporary is a single ``N`` element int64 tensor.
+    keys = bin_index.to(torch.int64)
+    keys.mul_(2).add_(target.to(torch.int64))
+    histogram = _bincount(keys, minlength=2 * (len_t + 1)).reshape(len_t + 1, 2)
+
+    # suffix[k, label] = number of samples whose bin index is at least ``k``.
+    suffix = histogram.flip(0).cumsum(dim=0).flip(0)
+
+    # At threshold position ``i`` the positive predictions are the samples with bin index
+    # ``> i``, i.e. suffix row ``i + 1``.
+    true_positives = suffix[1:, 1]
+    false_positives = suffix[1:, 0]
+    num_positives = int(histogram[:, 1].sum())
+    num_negatives = int(histogram[:, 0].sum())
+    false_negatives = num_positives - true_positives
+    true_negatives = num_negatives - false_positives
+
+    # Layout matches the other update paths: ``confmat[t, target, prediction]``.
+    confmat = torch.stack(
+        (
+            torch.stack((true_negatives, false_positives), dim=-1),
+            torch.stack((false_negatives, true_positives), dim=-1),
+        ),
+        dim=1,
+    )
+
+    if not torch.equal(order, torch.arange(len_t, device=thresholds.device)):
+        confmat = confmat[torch.argsort(order)]
+    return confmat
+
+
 def _binary_precision_recall_curve_update(
     preds: Tensor,
     target: Tensor,
@@ -220,21 +294,14 @@ def _binary_precision_recall_curve_update(
 ) -> Union[Tensor, tuple[Tensor, Tensor]]:
     """Return the state to calculate the pr-curve with.
 
-    If thresholds is `None` the direct preds and targets are used. If thresholds is not `None` we compute a multi
-    threshold confusion matrix.
+    If thresholds is `None` the direct preds and targets are used. If thresholds is not `None`
+    we compute a multi threshold confusion matrix with a single exact ``O(N + T)`` kernel that
+    is independent of the update batch size and of the floating point dtype of the inputs.
 
     """
     if thresholds is None:
         return preds, target
-    if preds.numel() > 50_000:
-        return _binary_precision_recall_curve_update_loop(preds, target, thresholds)
-    return _update_in_sample_chunks(
-        _binary_precision_recall_curve_update_vectorized,
-        preds,
-        target,
-        thresholds,
-        elements_per_sample=len(thresholds),
-    )
+    return _binary_binned_confusion_matrix(preds, target, thresholds)
 
 
 def _binary_precision_recall_curve_update_vectorized(
