@@ -1,0 +1,24 @@
+[2026-12-09 17:05:34,132] WARNING in core: flasgger is not installed; serving the static landing page at / and skipping the Swagger UI and /spec.json.
+
+==================================== ERRORS ====================================
+__ ERROR collecting tests/unittests/classification/test_calibration_error.py ___
+ImportError while importing test module '/srv/fb2/morning2011/0355-torchmetrics-3-8f0ec43c/tests/unittests/classification/test_calibration_error.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/usr/lib/python3.12/importlib/__init__.py:90: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+tests/unittests/classification/test_calibration_error.py:19: in <module>
+    from netcal.metrics import ECE, MCE
+E   ModuleNotFoundError: No module named 'netcal'
+____ ERROR collecting tests/unittests/classification/test_group_fairness.py ____
+ImportError while importing test module '/srv/fb2/morning2011/0355-torchmetrics-3-8f0ec43c/tests/unittests/classification/test_group_fairness.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/usr/lib/python3.12/importlib/__init__.py:90: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+tests/unittests/classification/test_group_fairness.py:20: in <module>
+    import pandas as pd
+E   ModuleNotFoundError: No module named 'pandas'
+!!!!!!!!!!!!!!!!!!! Interrupted: 2 errors during collection !!!!!!!!!!!!!!!!!!!!
+5252 deselected, 2 errors in 2.44s
+EXIT=2

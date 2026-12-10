@@ -1,0 +1,171 @@
+[2026-12-09 16:37:01,764] WARNING in core: flasgger is not installed; serving the static landing page at / and skipping the Swagger UI and /spec.json.
+.............sss...sssF..............sss...sss.....................sssss [  1%]
+sssssss.....................sss...ssss.FFssss...s.....................ss [  3%]
+s...ssss.FFssss...s.....................sss...ssss.FFssss...s........... [  5%]
+..........sss...ssss.FFssssFF.s.....................sss...ssss.F.ssss... [  7%]
+s.....................sss...ssss.F.ssss...s.....................sss...ss [  8%]
+ss.F.ssss...s.....................sss...ssss.F.ssss...s................. [ 10%]
+....ssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss [ 12%]
+ssssssssssssssssssssssssssssssssssssssssssssssssssssssssss.............. [ 14%]
+.....................sss...sss...............sss...sss.FF............sss [ 15%]
+...sss.F.............sss...sss...............sss...sss...............sss [ 17%]
+...sss...............sss...sss.FF............sss...sss.................. [ 19%]
+...ssssssssssss......................................................... [ 21%]
+........ssssssss.................................................x.x.... [ 23%]
+ssssssss................................................................ [ 24%]
+.................x.x....ssssssss...............................s........ [ 26%]
+.................................ssssssss............................... [ 28%]
+...............................x.x....ssssssss.......................... [ 30%]
+.......................................................x.x....ssssssss.. [ 31%]
+..................................................................ssssss [ 33%]
+ss.................................x.x....ssssssss...................... [ 35%]
+...................................x.x....ssssssss...................... [ 37%]
+.............................................................ssssssss... [ 39%]
+...................................x.x....ssssssss...................... [ 40%]
+...............................x.x....ssssssss.......................... [ 42%]
+..................sss...sssFFFsss.....................sss...sssFFFsss... [ 44%]
+..................ssssssssssss.....................sss...ssss.FFssssF..s [ 46%]
+.....................sss...ssss.FFssss.FFs.....................sss...sss [ 47%]
+s.FFssssF.Fs.....................sss...ssss.F.ssssF.Fs.................. [ 49%]
+...sss...ssss.F.ssss...s.....................sss...ssss.F.ssss...s...... [ 51%]
+...............ssssssssssssss........................................... [ 53%]
+.....sss...sssFFFsssF.F..................sss...sssFFFsss.F.............. [ 55%]
+.....sss...sssFFFsss.FF..................sss...sssFFFsss..F............. [ 56%]
+.....sss...sssFFFsss.....................sss...sssFFFsss..F............. [ 58%]
+.....ssssssssssss....................................................... [ 60%]
+..........................................................ssssssss...... [ 62%]
+...........................................................x.x....ssssss [ 63%]
+ss...................................................................... [ 65%]
+...................x.x....ssssssss...................................... [ 67%]
+........................................................................ [ 69%]
+...........................ssssssss..................................... [ 71%]
+....................................................x.x....ssssssss..... [ 72%]
+........................................................................ [ 74%]
+............x.x....ssssssss............................................. [ 76%]
+........................................................................ [ 78%]
+........................ssssssss........................................ [ 79%]
+........................................................................ [ 81%]
+.................................x.x....ssssssss........................ [ 83%]
+........................................................................ [ 85%]
+.................................................x.x....ssssssss........ [ 87%]
+........................................................................ [ 88%]
+........................................................................ [ 90%]
+................ssssssss................................................ [ 92%]
+........................................................................ [ 94%]
+.........................x.x....ssssssss................................ [ 95%]
+........................................................................ [ 97%]
+.........................................x.x....ssssssss................ [ 99%]
+....................                                                     [100%]
+=============================== warnings summary ===============================
+tests/unittests/classification/test_accuracy.py: 210 warnings
+tests/unittests/classification/test_auroc.py: 72 warnings
+tests/unittests/classification/test_average_precision.py: 68 warnings
+tests/unittests/classification/test_precision_recall_curve.py: 32 warnings
+tests/unittests/classification/test_roc.py: 36 warnings
+tests/unittests/classification/test_stat_scores.py: 198 warnings
+tests/unittests/classification/test_precision_fixed_recall.py: 120 warnings
+tests/unittests/classification/test_recall_fixed_precision.py: 132 warnings
+tests/unittests/classification/test_sensitivity_specificity.py: 180 warnings
+tests/unittests/classification/test_specificity_sensitivity.py: 180 warnings
+  /srv/fb2/morning2011/0355-torchmetrics-3-8f0ec43c/src/torchmetrics/utilities/prints.py:32: DeprecationWarning: This property will be removed in 2.0.0. Use `Metric.updated_called` instead.
+    return fn(*args, **kwargs)
+
+tests/unittests/classification/test_auroc.py: 9 warnings
+tests/unittests/classification/test_roc.py: 30 warnings
+tests/unittests/classification/test_sensitivity_specificity.py: 126 warnings
+tests/unittests/classification/test_specificity_sensitivity.py: 126 warnings
+  /srv/fb2/morning2011/0355-torchmetrics-3-8f0ec43c/src/torchmetrics/utilities/prints.py:43: UserWarning: No positive samples in targets, true positive value should be meaningless. Returning zero tensor in true positive score
+    warnings.warn(*args, **kwargs)
+
+tests/unittests/classification/test_auroc.py: 5 warnings
+tests/unittests/classification/test_roc.py: 50 warnings
+tests/unittests/classification/test_sensitivity_specificity.py: 222 warnings
+tests/unittests/classification/test_specificity_sensitivity.py: 246 warnings
+  /srv/fb2/morning2011/0355-torchmetrics-3-8f0ec43c/src/torchmetrics/utilities/prints.py:43: UserWarning: No negative samples in targets, false positive value should be meaningless. Returning zero tensor in false positive score
+    warnings.warn(*args, **kwargs)
+
+tests/unittests/classification/test_average_precision.py::TestMulticlassAveragePrecision::test_multiclass_average_precision_differentiability[input[single_dim-probs]]
+tests/unittests/classification/test_average_precision.py::TestMulticlassAveragePrecision::test_multiclass_average_precision_differentiability[input[single_dim-logits]]
+tests/unittests/classification/test_average_precision.py::TestMulticlassAveragePrecision::test_multiclass_average_precision_differentiability[input[multi_dim-probs]]
+tests/unittests/classification/test_average_precision.py::TestMulticlassAveragePrecision::test_multiclass_average_precision_differentiability[input[multi_dim-logits]]
+  /srv/fb2/morning2011/0355-torchmetrics-3-8f0ec43c/src/torchmetrics/utilities/prints.py:43: UserWarning: Average precision score for one or more classes was `nan`. Ignoring these classes in macro-average
+    warnings.warn(*args, **kwargs)
+
+tests/unittests/classification/test_average_precision.py: 2 warnings
+tests/unittests/classification/test_precision_recall_curve.py: 2 warnings
+tests/unittests/classification/test_precision_fixed_recall.py: 3 warnings
+tests/unittests/classification/test_recall_fixed_precision.py: 3 warnings
+  /srv/fb2/morning2011/0355-torchmetrics-3-8f0ec43c/src/torchmetrics/utilities/prints.py:43: UserWarning: No positive samples found in target, recall is undefined. Setting recall to one for all thresholds.
+    warnings.warn(*args, **kwargs)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/unittests/classification/test_accuracy.py::TestBinaryAccuracy::test_binary_accuracy[False-samplewise--1-input[multi_dim-labels]]
+FAILED tests/unittests/classification/test_accuracy.py::TestMulticlassAccuracy::test_multiclass_accuracy[False-micro-samplewise-0-input[multi_dim-probs]]
+FAILED tests/unittests/classification/test_accuracy.py::TestMulticlassAccuracy::test_multiclass_accuracy[False-micro-samplewise-0-input[multi_dim-logits]]
+FAILED tests/unittests/classification/test_accuracy.py::TestMulticlassAccuracy::test_multiclass_accuracy[False-macro-samplewise-0-input[multi_dim-probs]]
+FAILED tests/unittests/classification/test_accuracy.py::TestMulticlassAccuracy::test_multiclass_accuracy[False-macro-samplewise-0-input[multi_dim-logits]]
+FAILED tests/unittests/classification/test_accuracy.py::TestMulticlassAccuracy::test_multiclass_accuracy[False-weighted-samplewise-0-input[multi_dim-probs]]
+FAILED tests/unittests/classification/test_accuracy.py::TestMulticlassAccuracy::test_multiclass_accuracy[False-weighted-samplewise-0-input[multi_dim-logits]]
+FAILED tests/unittests/classification/test_accuracy.py::TestMulticlassAccuracy::test_multiclass_accuracy[False-None-samplewise-0-input[multi_dim-probs]]
+FAILED tests/unittests/classification/test_accuracy.py::TestMulticlassAccuracy::test_multiclass_accuracy[False-None-samplewise-0-input[multi_dim-logits]]
+FAILED tests/unittests/classification/test_accuracy.py::TestMulticlassAccuracy::test_multiclass_accuracy[False-None-samplewise--1-input[multi_dim-labels]]
+FAILED tests/unittests/classification/test_accuracy.py::TestMulticlassAccuracy::test_multiclass_accuracy[False-None-samplewise--1-input[multi_dim-probs]]
+FAILED tests/unittests/classification/test_accuracy.py::TestMulticlassAccuracy::test_multiclass_accuracy_functional[micro-samplewise-0-input[multi_dim-probs]]
+FAILED tests/unittests/classification/test_accuracy.py::TestMulticlassAccuracy::test_multiclass_accuracy_functional[macro-samplewise-0-input[multi_dim-probs]]
+FAILED tests/unittests/classification/test_accuracy.py::TestMulticlassAccuracy::test_multiclass_accuracy_functional[weighted-samplewise-0-input[multi_dim-probs]]
+FAILED tests/unittests/classification/test_accuracy.py::TestMulticlassAccuracy::test_multiclass_accuracy_functional[None-samplewise-0-input[multi_dim-probs]]
+FAILED tests/unittests/classification/test_accuracy.py::TestMultilabelAccuracy::test_multilabel_accuracy[macro-samplewise--1-False-input[multi_dim-probs]]
+FAILED tests/unittests/classification/test_accuracy.py::TestMultilabelAccuracy::test_multilabel_accuracy[macro-samplewise--1-False-input[multi_dim-logits]]
+FAILED tests/unittests/classification/test_accuracy.py::TestMultilabelAccuracy::test_multilabel_accuracy[weighted-samplewise--1-False-input[multi_dim-probs]]
+FAILED tests/unittests/classification/test_accuracy.py::TestMultilabelAccuracy::test_multilabel_accuracy_functional[weighted-samplewise--1-input[multi_dim-probs]]
+FAILED tests/unittests/classification/test_accuracy.py::TestMultilabelAccuracy::test_multilabel_accuracy_functional[weighted-samplewise--1-input[multi_dim-logits]]
+FAILED tests/unittests/classification/test_stat_scores.py::TestBinaryStatScores::test_binary_stat_scores[False-samplewise-0-input[multi_dim-labels]]
+FAILED tests/unittests/classification/test_stat_scores.py::TestBinaryStatScores::test_binary_stat_scores[False-samplewise-0-input[multi_dim-probs]]
+FAILED tests/unittests/classification/test_stat_scores.py::TestBinaryStatScores::test_binary_stat_scores[False-samplewise-0-input[multi_dim-logits]]
+FAILED tests/unittests/classification/test_stat_scores.py::TestBinaryStatScores::test_binary_stat_scores_functional[samplewise-0-input[multi_dim-labels]]
+FAILED tests/unittests/classification/test_stat_scores.py::TestBinaryStatScores::test_binary_stat_scores_functional[samplewise-0-input[multi_dim-probs]]
+FAILED tests/unittests/classification/test_stat_scores.py::TestBinaryStatScores::test_binary_stat_scores_functional[samplewise-0-input[multi_dim-logits]]
+FAILED tests/unittests/classification/test_stat_scores.py::TestMulticlassStatScores::test_multiclass_stat_scores[False-micro-samplewise-0-input[multi_dim-probs]]
+FAILED tests/unittests/classification/test_stat_scores.py::TestMulticlassStatScores::test_multiclass_stat_scores[False-micro-samplewise-0-input[multi_dim-logits]]
+FAILED tests/unittests/classification/test_stat_scores.py::TestMulticlassStatScores::test_multiclass_stat_scores[False-micro-samplewise--1-input[multi_dim-labels]]
+FAILED tests/unittests/classification/test_stat_scores.py::TestMulticlassStatScores::test_multiclass_stat_scores[False-macro-samplewise-0-input[multi_dim-probs]]
+FAILED tests/unittests/classification/test_stat_scores.py::TestMulticlassStatScores::test_multiclass_stat_scores[False-macro-samplewise-0-input[multi_dim-logits]]
+FAILED tests/unittests/classification/test_stat_scores.py::TestMulticlassStatScores::test_multiclass_stat_scores[False-macro-samplewise--1-input[multi_dim-probs]]
+FAILED tests/unittests/classification/test_stat_scores.py::TestMulticlassStatScores::test_multiclass_stat_scores[False-macro-samplewise--1-input[multi_dim-logits]]
+FAILED tests/unittests/classification/test_stat_scores.py::TestMulticlassStatScores::test_multiclass_stat_scores[False-None-samplewise-0-input[multi_dim-probs]]
+FAILED tests/unittests/classification/test_stat_scores.py::TestMulticlassStatScores::test_multiclass_stat_scores[False-None-samplewise-0-input[multi_dim-logits]]
+FAILED tests/unittests/classification/test_stat_scores.py::TestMulticlassStatScores::test_multiclass_stat_scores[False-None-samplewise--1-input[multi_dim-labels]]
+FAILED tests/unittests/classification/test_stat_scores.py::TestMulticlassStatScores::test_multiclass_stat_scores[False-None-samplewise--1-input[multi_dim-logits]]
+FAILED tests/unittests/classification/test_stat_scores.py::TestMulticlassStatScores::test_multiclass_stat_scores_functional[micro-samplewise-0-input[multi_dim-probs]]
+FAILED tests/unittests/classification/test_stat_scores.py::TestMulticlassStatScores::test_multiclass_stat_scores_functional[micro-samplewise--1-input[multi_dim-labels]]
+FAILED tests/unittests/classification/test_stat_scores.py::TestMulticlassStatScores::test_multiclass_stat_scores_functional[micro-samplewise--1-input[multi_dim-logits]]
+FAILED tests/unittests/classification/test_stat_scores.py::TestMulticlassStatScores::test_multiclass_stat_scores_functional[macro-samplewise-0-input[multi_dim-probs]]
+FAILED tests/unittests/classification/test_stat_scores.py::TestMulticlassStatScores::test_multiclass_stat_scores_functional[None-samplewise-0-input[multi_dim-probs]]
+FAILED tests/unittests/classification/test_stat_scores.py::TestMultilabelStatScores::test_multilabel_stat_scores[micro-samplewise-0-False-input[multi_dim-labels]]
+FAILED tests/unittests/classification/test_stat_scores.py::TestMultilabelStatScores::test_multilabel_stat_scores[micro-samplewise-0-False-input[multi_dim-probs]]
+FAILED tests/unittests/classification/test_stat_scores.py::TestMultilabelStatScores::test_multilabel_stat_scores[micro-samplewise-0-False-input[multi_dim-logits]]
+FAILED tests/unittests/classification/test_stat_scores.py::TestMultilabelStatScores::test_multilabel_stat_scores[micro-samplewise--1-False-input[multi_dim-labels]]
+FAILED tests/unittests/classification/test_stat_scores.py::TestMultilabelStatScores::test_multilabel_stat_scores[micro-samplewise--1-False-input[multi_dim-logits]]
+FAILED tests/unittests/classification/test_stat_scores.py::TestMultilabelStatScores::test_multilabel_stat_scores[macro-samplewise-0-False-input[multi_dim-labels]]
+FAILED tests/unittests/classification/test_stat_scores.py::TestMultilabelStatScores::test_multilabel_stat_scores[macro-samplewise-0-False-input[multi_dim-probs]]
+FAILED tests/unittests/classification/test_stat_scores.py::TestMultilabelStatScores::test_multilabel_stat_scores[macro-samplewise-0-False-input[multi_dim-logits]]
+FAILED tests/unittests/classification/test_stat_scores.py::TestMultilabelStatScores::test_multilabel_stat_scores[macro-samplewise--1-False-input[multi_dim-probs]]
+FAILED tests/unittests/classification/test_stat_scores.py::TestMultilabelStatScores::test_multilabel_stat_scores[None-samplewise-0-False-input[multi_dim-labels]]
+FAILED tests/unittests/classification/test_stat_scores.py::TestMultilabelStatScores::test_multilabel_stat_scores[None-samplewise-0-False-input[multi_dim-probs]]
+FAILED tests/unittests/classification/test_stat_scores.py::TestMultilabelStatScores::test_multilabel_stat_scores[None-samplewise-0-False-input[multi_dim-logits]]
+FAILED tests/unittests/classification/test_stat_scores.py::TestMultilabelStatScores::test_multilabel_stat_scores[None-samplewise--1-False-input[multi_dim-probs]]
+FAILED tests/unittests/classification/test_stat_scores.py::TestMultilabelStatScores::test_multilabel_stat_scores[None-samplewise--1-False-input[multi_dim-logits]]
+FAILED tests/unittests/classification/test_stat_scores.py::TestMultilabelStatScores::test_multilabel_stat_scores_functional[micro-samplewise-0-input[multi_dim-labels]]
+FAILED tests/unittests/classification/test_stat_scores.py::TestMultilabelStatScores::test_multilabel_stat_scores_functional[micro-samplewise-0-input[multi_dim-probs]]
+FAILED tests/unittests/classification/test_stat_scores.py::TestMultilabelStatScores::test_multilabel_stat_scores_functional[micro-samplewise-0-input[multi_dim-logits]]
+FAILED tests/unittests/classification/test_stat_scores.py::TestMultilabelStatScores::test_multilabel_stat_scores_functional[micro-samplewise--1-input[multi_dim-logits]]
+FAILED tests/unittests/classification/test_stat_scores.py::TestMultilabelStatScores::test_multilabel_stat_scores_functional[macro-samplewise-0-input[multi_dim-labels]]
+FAILED tests/unittests/classification/test_stat_scores.py::TestMultilabelStatScores::test_multilabel_stat_scores_functional[macro-samplewise-0-input[multi_dim-probs]]
+FAILED tests/unittests/classification/test_stat_scores.py::TestMultilabelStatScores::test_multilabel_stat_scores_functional[macro-samplewise-0-input[multi_dim-logits]]
+FAILED tests/unittests/classification/test_stat_scores.py::TestMultilabelStatScores::test_multilabel_stat_scores_functional[None-samplewise-0-input[multi_dim-labels]]
+FAILED tests/unittests/classification/test_stat_scores.py::TestMultilabelStatScores::test_multilabel_stat_scores_functional[None-samplewise-0-input[multi_dim-probs]]
+FAILED tests/unittests/classification/test_stat_scores.py::TestMultilabelStatScores::test_multilabel_stat_scores_functional[None-samplewise-0-input[multi_dim-logits]]
+FAILED tests/unittests/classification/test_stat_scores.py::TestMultilabelStatScores::test_multilabel_stat_scores_functional[None-samplewise--1-input[multi_dim-logits]]
+67 failed, 3272 passed, 681 skipped, 1378 deselected, 32 xfailed, 2056 warnings in 168.86s (0:02:48)
+EXIT=1

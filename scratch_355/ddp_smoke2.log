@@ -1,0 +1,12 @@
+rank1 ddp exact auroc: got=0.91539907 ref=0.91539907 OK
+rank1 ddp exact ap: got=0.91712058 ref=0.91712058 OK
+rank1 ddp exact acc: got=0.83284998 ref=0.83284998 OK
+rank1 ddp binned PRC curve equal to full (nan-aware): True
+rank1 ddp binned auroc rank1: got=0.91537124 ref=0.91537124 OK
+RANK 1 ALL DDP CHECKS PASSED
+rank0 ddp exact auroc: got=0.91539907 ref=0.91539907 OK
+rank0 ddp exact ap: got=0.91712058 ref=0.91712058 OK
+rank0 ddp exact acc: got=0.83284998 ref=0.83284998 OK
+rank0 ddp binned PRC curve equal to full (nan-aware): True
+rank0 ddp binned auroc rank0: got=0.91537124 ref=0.91537124 OK
+RANK 0 ALL DDP CHECKS PASSED

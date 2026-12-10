@@ -21,6 +21,7 @@ from torchmetrics.classification.base import _ClassificationTaskWrapper
 from torchmetrics.functional.classification.auroc import _reduce_auroc
 from torchmetrics.functional.classification.precision_recall_curve import (
     _adjust_threshold_arg,
+    _binary_multi_threshold_confmat,
     _binary_precision_recall_curve_arg_validation,
     _binary_precision_recall_curve_compute,
     _binary_precision_recall_curve_format,
@@ -135,7 +136,9 @@ class BinaryPrecisionRecallCurve(Metric):
 
     preds: List[Tensor]
     target: List[Tensor]
-    confmat: Tensor
+    confmat_prob: Tensor
+    confmat_logits: Tensor
+    logits_flag: Tensor
 
     def __init__(
         self,
@@ -158,34 +161,78 @@ class BinaryPrecisionRecallCurve(Metric):
             self.thresholds = thresholds
             self.add_state("preds", default=[], dist_reduce_fx="cat")
             self.add_state("target", default=[], dist_reduce_fx="cat")
+            # Auxiliary state for the binned resolution below; declared unconditionally so the
+            # ``confmat`` accessor is always present and scriptable. It is unused on the exact path.
+            self.add_state("confmat_prob", default=torch.zeros(0, 2, 2, dtype=torch.long), dist_reduce_fx="sum")
+            self.add_state("confmat_logits", default=torch.zeros(0, 2, 2, dtype=torch.long), dist_reduce_fx="sum")
+            self.add_state("logits_flag", default=torch.zeros((), dtype=torch.long), dist_reduce_fx="max")
         else:
             self.register_buffer("thresholds", thresholds, persistent=False)
+            num_thresholds = len(thresholds)
+            # The binned state is O(n_thresholds). Both interpretations of the input scale are
+            # accumulated (grid on the probability scale vs. the same grid mapped to logits) and
+            # the interpretation is resolved once over the whole stream via ``logits_flag``, so the
+            # result never depends on how the data was split into ``update`` calls.
             self.add_state(
-                "confmat", default=torch.zeros(len(thresholds), 2, 2, dtype=torch.long), dist_reduce_fx="sum"
+                "confmat_prob",
+                default=torch.zeros(num_thresholds, 2, 2, dtype=torch.long),
+                dist_reduce_fx="sum",
             )
+            self.add_state(
+                "confmat_logits",
+                default=torch.zeros(num_thresholds, 2, 2, dtype=torch.long),
+                dist_reduce_fx="sum",
+            )
+            self.add_state("logits_flag", default=torch.zeros((), dtype=torch.long), dist_reduce_fx="max")
+
+    @property
+    def confmat(self) -> Tensor:
+        """Multi-threshold confusion matrix for the interpretation resolved over the full stream.
+
+        ``logits_flag`` is set whenever any accumulated score lies outside ``[0, 1]``, matching the
+        documented logits/probabilities auto-detection but applied to the complete stream instead of
+        per ``update`` batch.
+        """
+        return self.confmat_logits if bool(self.logits_flag) else self.confmat_prob
 
     def update(self, preds: Tensor, target: Tensor) -> None:
         """Update metric states."""
         if self.validate_args:
             _binary_precision_recall_curve_tensor_validation(preds, target, self.ignore_index)
-        preds, target, _ = _binary_precision_recall_curve_format(
-            preds,
-            target,
-            self.thresholds,
-            self.ignore_index,
-            self.normalization,
-        )
-        state = _binary_precision_recall_curve_update(preds, target, self.thresholds)
-        if isinstance(state, Tensor):
-            self.confmat += state
-        else:
+        if self.thresholds is None:
+            preds, target, _ = _binary_precision_recall_curve_format(
+                preds,
+                target,
+                self.thresholds,
+                self.ignore_index,
+                self.normalization,
+            )
+            state = _binary_precision_recall_curve_update(preds, target, self.thresholds)
             self.preds.append(state[0])
             self.target.append(state[1])
+        else:
+            # Keep the raw (flattened, ignore-filtered, half-promoted) scores so each chunk can be
+            # bucketed against both threshold grids without a per-chunk normalization decision.
+            raw_preds, raw_target, thresholds = _binary_precision_recall_curve_format(
+                preds,
+                target,
+                self.thresholds,
+                self.ignore_index,
+                normalization=None,
+            )
+            self.confmat_prob += _binary_multi_threshold_confmat(
+                raw_preds, raw_target, thresholds, threshold_space="probability"
+            )
+            self.confmat_logits += _binary_multi_threshold_confmat(
+                raw_preds, raw_target, thresholds, threshold_space="logit"
+            )
+            chunk_is_logits = ((raw_preds < 0) | (raw_preds > 1)).any().to(self.logits_flag.dtype)
+            self.logits_flag = torch.maximum(self.logits_flag, chunk_is_logits)
 
     def compute(self) -> tuple[Tensor, Tensor, Tensor]:
         """Compute metric."""
         state = (dim_zero_cat(self.preds), dim_zero_cat(self.target)) if self.thresholds is None else self.confmat
-        return _binary_precision_recall_curve_compute(state, self.thresholds)
+        return _binary_precision_recall_curve_compute(state, self.thresholds, normalization=self.normalization)
 
     def plot(
         self,

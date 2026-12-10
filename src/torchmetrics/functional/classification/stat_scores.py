@@ -100,12 +100,16 @@ def _binary_stat_scores_format(
 ) -> tuple[Tensor, Tensor]:
     """Convert all input to label format.
 
+    - If preds tensor is floating point, promotes fp16/bf16 to fp32 so the logits normalization and
+      thresholding do not run in the low-precision dtype
     - If preds tensor is floating point, applies sigmoid if pred tensor not in [0,1] range
     - If preds tensor is floating point, thresholds afterwards
     - Mask all datapoints that should be ignored with negative values
 
     """
     if preds.is_floating_point():
+        if preds.dtype in (torch.float16, torch.bfloat16):
+            preds = preds.float()
         preds = normalize_logits_if_needed(preds, "sigmoid")
         preds = preds > threshold
 

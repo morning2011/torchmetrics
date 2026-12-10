@@ -1,0 +1,43 @@
+
+== 1. chunk-invariance (exact path), N=12000 ==
+[PASS] invariance AUROC fp32 max_abs_diff=0.000e+00
+[PASS] invariance AP    fp32 max_abs_diff=0.000e+00
+[PASS] invariance Acc   fp32 max_abs_diff=0.000e+00
+[PASS] invariance AUROC bf16 max_abs_diff=0.000e+00
+[PASS] invariance AP    bf16 max_abs_diff=0.000e+00
+[PASS] invariance Acc   bf16 max_abs_diff=0.000e+00
+[PASS] invariance AUROC fp16 max_abs_diff=0.000e+00
+[PASS] invariance AP    fp16 max_abs_diff=0.000e+00
+[PASS] invariance Acc   fp16 max_abs_diff=0.000e+00
+
+== 2. dtype vs float64 reference ==
+[PASS] dtype fp32 AUROC vs f64(same values) tm=0.85416073 ref=0.85416073 d=7.00e-09 | vs orig-f64 d=7.00e-09
+[PASS] dtype fp32 AP vs f64(same values) tm=0.73013437 ref=0.73013445 d=8.02e-08 | vs orig-f64 d=8.02e-08
+[PASS] dtype fp32 Acc vs f64 tm=0.403800 ref=0.403800
+[PASS] dtype bf16 AUROC vs f64(same values) tm=0.85416257 ref=0.85416262 d=4.66e-08 | vs orig-f64 d=1.84e-06
+[PASS] dtype bf16 AP vs f64(same values) tm=0.72906309 ref=0.72906309 d=1.76e-09 | vs orig-f64 d=1.07e-03
+[PASS] dtype bf16 Acc vs f64 tm=0.403800 ref=0.403800
+[PASS] dtype fp16 AUROC vs f64(same values) tm=0.85416234 ref=0.85416237 d=3.94e-08 | vs orig-f64 d=1.60e-06
+[PASS] dtype fp16 AP vs f64(same values) tm=0.73000628 ref=0.73000633 d=5.35e-08 | vs orig-f64 d=1.28e-04
+[PASS] dtype fp16 Acc vs f64 tm=0.403800 ref=0.403800
+[PASS] issue3638 bf16 AUROC recovered auroc=0.8542 ref=0.8542
+[PASS] issue3638 bf16 AP recovered ap=0.7291 ref=0.7301
+[PASS] issue3638 batch-size invariance bs8=0.804343 bs1024=0.804343 bs1=0.804343 ref=0.804343
+[PASS] issue3638 batch result matches sklearn d=2.44e-08
+
+== 3. binned mode invariance + O(T) state ==
+[PASS] binned PRC chunk-invariant 
+[PASS] binned AUROC chunk-invariant 
+[PASS] binned AP chunk-invariant 
+[PASS] binned state is O(T) state_tensor_elems=8001 (T=1000), preds_list=False
+[PASS] binned confmat matches fp64 logit-grid reference max tp diff=0
+
+== 4. performance budgets (N=2,000,000) ==
+[PASS] binned update < 1.0 s (2M x 1000) min_update=0.1740s
+[PASS] non-binned update < 0.11 s (2M) min_update=0.0000s
+[INFO] non-binned update with validate_args=True: min=0.1901s
+[INFO] binned update with validate_args=True: min=0.3690s
+
+============================================================
+ALL TASK-355 ACCEPTANCE CHECKS PASSED
+VERIFY_EXIT=0

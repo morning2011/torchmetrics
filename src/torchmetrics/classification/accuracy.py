@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 from collections.abc import Sequence
-from typing import Any, Optional, Union
+from typing import Any, List, Optional, Union
 
 from torch import Tensor
 from typing_extensions import Literal
@@ -20,7 +20,13 @@ from typing_extensions import Literal
 from torchmetrics.classification.base import _ClassificationTaskWrapper
 from torchmetrics.classification.stat_scores import BinaryStatScores, MulticlassStatScores, MultilabelStatScores
 from torchmetrics.functional.classification.accuracy import _accuracy_reduce
+from torchmetrics.functional.classification.stat_scores import (
+    _binary_stat_scores_format,
+    _binary_stat_scores_tensor_validation,
+    _binary_stat_scores_update,
+)
 from torchmetrics.metric import Metric
+from torchmetrics.utilities.data import dim_zero_cat
 from torchmetrics.utilities.enums import ClassificationTask
 from torchmetrics.utilities.imports import _MATPLOTLIB_AVAILABLE
 from torchmetrics.utilities.plot import _AX_TYPE, _PLOT_OUT_TYPE
@@ -101,9 +107,46 @@ class BinaryAccuracy(BinaryStatScores):
     plot_lower_bound: float = 0.0
     plot_upper_bound: float = 1.0
 
+    raw_preds: List[Tensor]
+    raw_target: List[Tensor]
+
+    def __init__(
+        self,
+        threshold: float = 0.5,
+        multidim_average: Literal["global", "samplewise"] = "global",
+        ignore_index: Optional[int] = None,
+        validate_args: bool = True,
+        **kwargs: Any,
+    ) -> None:
+        super().__init__(
+            threshold=threshold,
+            multidim_average=multidim_average,
+            ignore_index=ignore_index,
+            validate_args=validate_args,
+            **kwargs,
+        )
+        # Store the raw inputs and apply the logits/probabilities auto-detection once on the
+        # concatenated stream at compute time. A per-update range check would make the thresholding
+        # depend on how the logits were split into batches (and on chunk order), so the streaming
+        # state must keep the untransformed scores.
+        self.add_state("raw_preds", default=[], dist_reduce_fx="cat")
+        self.add_state("raw_target", default=[], dist_reduce_fx="cat")
+
+    def update(self, preds: Tensor, target: Tensor) -> None:
+        """Update metric states with the raw predictions and targets."""
+        if self.validate_args:
+            _binary_stat_scores_tensor_validation(preds, target, self.multidim_average, self.ignore_index)
+        self.raw_preds.append(preds)
+        self.raw_target.append(target)
+
     def compute(self) -> Tensor:
         """Compute accuracy based on inputs passed in to ``update`` previously."""
-        tp, fp, tn, fn = self._final_state()
+        preds = dim_zero_cat(self.raw_preds)
+        target = dim_zero_cat(self.raw_target)
+        # Format the complete stream in one shot: the logits-vs-probabilities decision is therefore
+        # identical to a single whole-batch call and independent of the update chunking.
+        preds, target = _binary_stat_scores_format(preds, target, self.threshold, self.ignore_index)
+        tp, fp, tn, fn = _binary_stat_scores_update(preds, target, self.multidim_average)
         return _accuracy_reduce(tp, fp, tn, fn, average="binary", multidim_average=self.multidim_average)
 
     def plot(

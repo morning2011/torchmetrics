@@ -93,6 +93,65 @@ def _adjust_threshold_arg(
     return thresholds
 
 
+def _binary_multi_threshold_confmat(
+    preds: Tensor,
+    target: Tensor,
+    thresholds: Tensor,
+    *,
+    threshold_space: Literal["probability", "logit"] = "probability",
+) -> Tensor:
+    """Compute the multi-threshold confusion matrix in ``O(N log T)`` time.
+
+    Equivalent to the explicit ``preds[:, None] >= thresholds[None, :]`` comparison used by the
+    vectorized update, but without materializing the ``N x T`` comparison matrix: every score is
+    bucketed once with :func:`torch.searchsorted` and the counts at all thresholds are recovered with
+    a suffix cumulative sum over a small ``(2, T + 1)`` histogram. The returned tensor has shape
+    ``(T, 2, 2)`` with layout ``[threshold, target, prediction]`` and rows aligned with the order of
+    ``thresholds`` (unsorted grids are restored).
+
+    With ``threshold_space="logit"`` the probability-scale grid is mapped through the logit function
+    and raw logits are bucketed against it. This is algebraically equivalent to
+    ``sigmoid(preds) >= thresholds`` while avoiding the saturation that evaluating ``sigmoid`` in
+    fp16/bf16 would introduce for confident inputs.
+
+    """
+    len_t = thresholds.numel()
+    if threshold_space == "logit":
+        # Compute the logit grid in float64 so the endpoint infinities and the interior boundaries
+        # are as accurate as the float64 reference the metrics are checked against.
+        grid = torch.logit(thresholds.to(torch.float64))
+        scores = preds.to(torch.float64)
+    else:
+        common_dtype = torch.promote_types(preds.dtype, thresholds.dtype)
+        scores = preds.to(common_dtype)
+        grid = thresholds.to(common_dtype)
+
+    sorted_grid, perm = torch.sort(grid)
+    # ``right=True`` makes the bucket ``k`` equal to the number of grid edges that are ``<= score``,
+    # so a score satisfies ``score >= sorted_grid[i]`` exactly when ``i < k`` (equality included).
+    buckets = torch.searchsorted(sorted_grid, scores, right=True).to(torch.long)
+    target_positive = (target == 1).to(torch.long)
+    histogram = _bincount(
+        buckets + (len_t + 1) * target_positive,
+        minlength=2 * (len_t + 1),
+    ).reshape(2, len_t + 1)
+    # suffix[row, j] = number of samples of that target class in buckets j..T
+    suffix = torch.cumsum(histogram.flip(-1), dim=-1).flip(-1)
+    tps = suffix[1, 1:]
+    fps = suffix[0, 1:]
+    fns = histogram[1].sum() - tps
+    tns = histogram[0].sum() - fps
+
+    confmat_sorted = torch.zeros((len_t, 2, 2), dtype=torch.long, device=preds.device)
+    confmat_sorted[:, 1, 1] = tps
+    confmat_sorted[:, 0, 1] = fps
+    confmat_sorted[:, 1, 0] = fns
+    confmat_sorted[:, 0, 0] = tns
+    # Restore the caller's threshold ordering (the kernel above ran on the sorted grid).
+    inverse_perm = torch.argsort(perm)
+    return confmat_sorted[inverse_perm]
+
+
 def _binary_precision_recall_curve_arg_validation(
     thresholds: Optional[Union[int, list[float], Tensor]] = None,
     ignore_index: Optional[int] = None,
@@ -172,7 +231,10 @@ def _binary_precision_recall_curve_format(
 
     - flattens additional dimensions
     - Remove all datapoints that should be ignored
-    - Applies sigmoid if pred tensor not in [0,1] range
+    - On the exact (``thresholds is None``) path the raw scores are kept untransformed: the curve
+      only depends on score order, which any strictly monotone normalization preserves. This keeps
+      confident fp16/bf16 logits from saturating and makes the result independent of update batching.
+    - On the binned path applies sigmoid if pred tensor not in [0,1] range
     - Format thresholds arg to be a tensor
 
     """
@@ -183,7 +245,17 @@ def _binary_precision_recall_curve_format(
         preds = preds[idx]
         target = target[idx]
 
-    preds = normalize_logits_if_needed(preds, normalization)
+    if thresholds is None:
+        # Preserve the exact ordering of the supplied scores. Upcasting half-precision inputs to
+        # fp32 is exact and avoids sorting/accumulating in the low-precision dtype.
+        if preds.dtype in (torch.float16, torch.bfloat16):
+            preds = preds.float()
+    else:
+        # Promote low-precision scores before the range check and normalization so that the sigmoid
+        # (and the threshold comparisons) do not saturate/round in fp16 or bf16.
+        if preds.dtype in (torch.float16, torch.bfloat16):
+            preds = preds.float()
+        preds = normalize_logits_if_needed(preds, normalization)
 
     thresholds = _adjust_threshold_arg(thresholds, preds.device)
     return preds, target, thresholds
@@ -221,20 +293,13 @@ def _binary_precision_recall_curve_update(
     """Return the state to calculate the pr-curve with.
 
     If thresholds is `None` the direct preds and targets are used. If thresholds is not `None` we compute a multi
-    threshold confusion matrix.
+    threshold confusion matrix with an ``O(N log T)`` bucketed implementation that keeps the intermediate state at
+    ``O(n_thresholds)`` instead of materializing an ``N x T`` comparison matrix.
 
     """
     if thresholds is None:
         return preds, target
-    if preds.numel() > 50_000:
-        return _binary_precision_recall_curve_update_loop(preds, target, thresholds)
-    return _update_in_sample_chunks(
-        _binary_precision_recall_curve_update_vectorized,
-        preds,
-        target,
-        thresholds,
-        elements_per_sample=len(thresholds),
-    )
+    return _binary_multi_threshold_confmat(preds, target, thresholds)
 
 
 def _binary_precision_recall_curve_update_vectorized(
@@ -284,6 +349,7 @@ def _binary_precision_recall_curve_compute(
     state: Union[Tensor, tuple[Tensor, Tensor]],
     thresholds: Optional[Tensor],
     pos_label: int = 1,
+    normalization: Optional[Literal["sigmoid", "softmax"]] = "sigmoid",
 ) -> tuple[Tensor, Tensor, Tensor]:
     """Compute the final pr-curve.
 
@@ -302,6 +368,10 @@ def _binary_precision_recall_curve_compute(
         return precision, recall, thresholds
 
     fps, tps, thresholds = _binary_clf_curve(state[0], state[1], pos_label=pos_label)
+    if normalization is not None and ((state[0] < 0) | (state[0] > 1)).any():
+        # On the exact path logits are stored untransformed so ranking never saturates; report the
+        # curve thresholds on the probability scale, matching the historical output contract.
+        thresholds = thresholds.sigmoid()
     precision = tps / (tps + fps)
     recall = tps / tps[-1]
     if (state[1] == 0).all():  # all labels are negative, recall is undefined
