@@ -186,3 +186,96 @@ def test_quantile_is_computed_per_output(quantile):
 
     assert output["quantile"].shape == expected.shape
     assert torch.allclose(output["quantile"], expected)
+
+
+@pytest.mark.parametrize("sampling_strategy", ["poisson", "multinomial"])
+def test_forward_accumulates_same_state_as_update(sampling_strategy):
+    """Forward batch-by-batch must accumulate per-replica state identical to the update path.
+
+    The two paths are seeded identically so that every replica draws the exact same resampling
+    indices in the same order. The comparison covers the per-replica sample counts and metric
+    states, the per-replica values (``raw``) and the aggregated mean/std/quantile.
+    """
+    seed = 20240607
+    batches = [(torch.randn(64), torch.randn(64)) for _ in range(8)]
+    kwargs = {
+        "num_bootstraps": 20,
+        "mean": True,
+        "std": True,
+        "raw": True,
+        "quantile": torch.tensor([0.05, 0.95]),
+        "sampling_strategy": sampling_strategy,
+    }
+
+    torch.manual_seed(seed)
+    bootstrapper_update = BootStrapper(MeanSquaredError(), **kwargs)
+    for preds, target in batches:
+        bootstrapper_update.update(preds, target)
+    output_update = bootstrapper_update.compute()
+
+    torch.manual_seed(seed)
+    bootstrapper_forward = BootStrapper(MeanSquaredError(), **kwargs)
+    for preds, target in batches:
+        bootstrapper_forward(preds, target)
+    output_forward = bootstrapper_forward.compute()
+
+    # per-replica sample counts (the `total` state of MeanSquaredError) and accumulated state
+    assert [int(m.total) for m in bootstrapper_forward.metrics] == [int(m.total) for m in bootstrapper_update.metrics]
+    for metric_forward, metric_update in zip(bootstrapper_forward.metrics, bootstrapper_update.metrics):
+        assert metric_forward._update_count == metric_update._update_count
+        assert torch.equal(metric_forward.sum_squared_error, metric_update.sum_squared_error)
+        assert torch.equal(metric_forward.total, metric_update.total)
+
+    # per-replica means and the bootstrap aggregates are exactly identical
+    assert torch.equal(output_forward["raw"], output_update["raw"])
+    assert torch.equal(output_forward["mean"], output_update["mean"])
+    assert torch.equal(output_forward["std"], output_update["std"])
+    assert torch.equal(output_forward["quantile"], output_update["quantile"])
+
+
+def test_forward_return_only_reflects_current_batch():
+    """The value returned by ``forward`` must describe only the batch passed in that call.
+
+    Batches are built from constant predictions with distinct scales, so any resampling of a
+    batch yields the same per-replica MSE (the squared scale). The returned mean must therefore
+    equal the current batch scale squared, while the final ``compute`` over all accumulated
+    batches must be a mixture of the batch scales rather than the last batch alone.
+    """
+    scales = [1.0, 2.0, 4.0]
+    batches = [(torch.full((128,), scale), torch.zeros(128)) for scale in scales]
+    bootstrapper = BootStrapper(MeanSquaredError(), num_bootstraps=20, mean=True, std=True, raw=False)
+
+    for (preds, target), scale in zip(batches, scales):
+        output = bootstrapper(preds, target)
+        assert torch.allclose(output["mean"], torch.tensor(scale**2), atol=1e-5)
+        assert output["std"].item() < 1e-5
+
+    cumulative = bootstrapper.compute()
+    assert abs(cumulative["mean"].item() - scales[-1] ** 2) > 1e-3
+    # the accumulated statistic must match the update path under the same seed
+    torch.manual_seed(123)
+    reference = BootStrapper(MeanSquaredError(), num_bootstraps=20, mean=True, std=True, raw=False)
+    for preds, target in batches:
+        reference.update(preds, target)
+    torch.manual_seed(123)
+    bootstrapper2 = BootStrapper(MeanSquaredError(), num_bootstraps=20, mean=True, std=True, raw=False)
+    for preds, target in batches:
+        bootstrapper2(preds, target)
+    assert torch.allclose(bootstrapper2.compute()["mean"], reference.compute()["mean"], atol=1e-12)
+
+
+def test_forward_then_reset_clears_accumulated_state():
+    """After forward-based accumulation, reset must clear every replica state and counters."""
+    preds = torch.randn(256)
+    target = torch.randn(256)
+    bootstrapper = BootStrapper(MeanSquaredError(), num_bootstraps=10)
+    for _ in range(3):
+        bootstrapper(preds, target)
+
+    assert bootstrapper.update_count == 3
+    assert all(m.update_count == 3 for m in bootstrapper.metrics)
+    assert all(int(m.total) > 0 for m in bootstrapper.metrics)
+    bootstrapper.reset()
+    assert bootstrapper.update_count == 0
+    assert all(m.update_count == 0 for m in bootstrapper.metrics)
+    assert all(int(m.total) == 0 for m in bootstrapper.metrics)

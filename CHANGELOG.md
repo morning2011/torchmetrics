@@ -43,6 +43,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Fixed `BootStrapper` computing the `quantile` over all outputs at once instead of per output for metrics with non-scalar results ([#XXXX](https://github.com/Lightning-AI/torchmetrics/pull/XXXX))
 
+- Fixed `BootStrapper` only keeping the last batch's statistics when batches were processed through `forward` (the wrapper's full-state `forward` reset the replica states and its state cache did not include the wrapped metric copies), and removed the duplicate resampling pass that `forward` performed relative to `update`. `forward` now draws each replica's resampling once per batch and accumulates the replica state through the same path as `update`, so the per-replica sample counts, means, standard deviations and quantiles match the `update` path exactly after batch-by-batch calls, while the returned dictionary still describes only the current batch ([#XXXX](https://github.com/Lightning-AI/torchmetrics/pull/XXXX))
+
 - Fixed `Metric` syncing deadlocking for `dist_reduce_fx=None` list states when ranks hold a different number of entries, which now raises an error instead ([#3503](https://github.com/Lightning-AI/torchmetrics/pull/3503))
 
 - Fixed `top_k` validation in multiclass classification metrics to reject negative integers and non-integer values ([#3406](https://github.com/Lightning-AI/torchmetrics/pull/3406))

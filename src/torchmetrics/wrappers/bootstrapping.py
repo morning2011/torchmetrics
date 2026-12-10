@@ -123,38 +123,30 @@ class BootStrapper(WrapperMetric):
             )
         self.sampling_strategy = sampling_strategy
 
-    def update(self, *args: Any, **kwargs: Any) -> None:
-        """Update the state of the base metric.
-
-        Any tensor passed in will be bootstrapped along dimension 0.
-
-        """
+    def _determine_size(self, args: Any, kwargs: Any) -> int:
+        """Determine the number of samples (first dimension) from the passed tensors."""
         args_sizes = apply_to_collection(args, torch.Tensor, len)
         kwargs_sizes = apply_to_collection(kwargs, torch.Tensor, len)
         if len(args_sizes) > 0:
-            size = args_sizes[0]
-        elif len(kwargs_sizes) > 0:
-            size = next(iter(kwargs_sizes.values()))
-        else:
-            raise ValueError("None of the input contained tensors, so could not determine the sampling size")
+            return args_sizes[0]
+        if len(kwargs_sizes) > 0:
+            return next(iter(kwargs_sizes.values()))
+        raise ValueError("None of the input contained tensors, so could not determine the sampling size")
 
-        for idx in range(self.num_bootstraps):
-            sample_idx = _bootstrap_sampler(size, sampling_strategy=self.sampling_strategy).to(self.device)
-            if sample_idx.numel() == 0:
-                continue
-            new_args = apply_to_collection(args, torch.Tensor, torch.index_select, dim=0, index=sample_idx)
-            new_kwargs = apply_to_collection(kwargs, torch.Tensor, torch.index_select, dim=0, index=sample_idx)
-            self.metrics[idx].update(*new_args, **new_kwargs)  # type: ignore[operator]  # needed for mypy
+    def _sample_index(self, size: int) -> Tensor:
+        """Draw a single bootstrap resampling index tensor for one replica."""
+        return _bootstrap_sampler(size, sampling_strategy=self.sampling_strategy).to(self.device)
 
-    def compute(self) -> dict[str, Tensor]:
-        """Compute the bootstrapped metric values.
+    @staticmethod
+    def _index_inputs(args: Any, kwargs: Any, sample_idx: Tensor) -> tuple[Any, Any]:
+        """Select the resampled rows from every tensor argument along dimension 0."""
+        new_args = apply_to_collection(args, torch.Tensor, torch.index_select, dim=0, index=sample_idx)
+        new_kwargs = apply_to_collection(kwargs, torch.Tensor, torch.index_select, dim=0, index=sample_idx)
+        return new_args, new_kwargs
 
-        Always returns a dict of tensors, which can contain the following keys: ``mean``, ``std``, ``quantile`` and
-        ``raw`` depending on how the class was initialized.
-
-        """
-        computed_vals = torch.stack([cast(Metric, m).compute() for m in self.metrics], dim=0)
-        output_dict = {}
+    def _aggregate(self, computed_vals: Tensor) -> dict[str, Tensor]:
+        """Build the output dictionary from the per-replica metric values."""
+        output_dict: dict[str, Tensor] = {}
         if self.mean:
             output_dict["mean"] = computed_vals.mean(dim=0)
         if self.std:
@@ -165,9 +157,111 @@ class BootStrapper(WrapperMetric):
             output_dict["raw"] = computed_vals
         return output_dict
 
-    def forward(self, *args: Any, **kwargs: Any) -> Any:
-        """Use the original forward method of the base metric class."""
-        return super(WrapperMetric, self).forward(*args, **kwargs)
+    def update(self, *args: Any, **kwargs: Any) -> None:
+        """Update the state of the base metric.
+
+        Any tensor passed in will be bootstrapped along dimension 0. Each replica draws its
+        own resampling, and the exact same resampling procedure is used by :meth:`forward`, so
+        accumulating batch by batch through ``forward`` yields identical per-replica state as
+        calling ``update`` on every batch.
+
+        """
+        size = self._determine_size(args, kwargs)
+
+        for idx in range(self.num_bootstraps):
+            sample_idx = self._sample_index(size)
+            if sample_idx.numel() == 0:
+                continue
+            new_args, new_kwargs = self._index_inputs(args, kwargs, sample_idx)
+            self.metrics[idx].update(*new_args, **new_kwargs)  # type: ignore[operator]  # needed for mypy
+
+    def compute(self) -> dict[str, Tensor]:
+        """Compute the bootstrapped metric values.
+
+        Always returns a dict of tensors, which can contain the following keys: ``mean``, ``std``, ``quantile`` and
+        ``raw`` depending on how the class was initialized.
+
+        """
+        computed_vals = torch.stack([cast(Metric, m).compute() for m in self.metrics], dim=0)
+        return self._aggregate(computed_vals)
+
+    def _forward_reduce_replica(self, metric: Metric, *args: Any, **kwargs: Any) -> Tensor:
+        """Accumulate one replica with a single batch update and return its batch-only value.
+
+        Mirrors ``Metric._forward_reduce_state_update`` for metrics whose state is a simple
+        reduction of batch states (``full_state_update is False``): the accumulated state is
+        snapshotted, the replica is reset and updated once with the current resampled batch to
+        obtain the batch value, and the batch state is then reduced back into the snapshot.
+        This keeps the accumulated state identical to a plain ``update`` while only running the
+        (relatively expensive) metric update once per replica.
+
+        """
+        global_state = metric._copy_state_dict()
+        update_count = metric._update_count
+
+        metric.reset()
+        # The batch value must not trigger distributed synchronization of the local batch state.
+        previous_to_sync = metric._to_sync
+        previous_should_unsync = metric._should_unsync
+        metric._to_sync = metric.dist_sync_on_step
+        metric._should_unsync = False
+        try:
+            metric.update(*args, **kwargs)
+            batch_value = metric.compute()
+        finally:
+            metric._to_sync = previous_to_sync
+            metric._should_unsync = previous_should_unsync
+
+        metric._update_count = update_count + 1
+        with torch.no_grad():
+            metric._reduce_states(global_state)
+        metric._computed = None
+        return batch_value
+
+    def forward(self, *args: Any, **kwargs: Any) -> dict[str, Tensor]:
+        """Accumulate the batch into the bootstrap replicas and return the current-batch statistics.
+
+        For every replica a resampling index is drawn exactly once and reused for both the
+        accumulation and the current-batch value. Replicas that support the fast reduce-state
+        forward path are handled by :meth:`_forward_reduce_replica` (one metric update per
+        replica, with the batch state merged back into the accumulated state); replicas with
+        ``full_state_update`` enabled delegate to their own ``forward``, which applies the safe
+        full-state-update procedure. In both cases the accumulated replica state ends up identical
+        to what :meth:`update` produces for the same batches and resampling draws, while the
+        returned dictionary only describes the current batch.
+
+        """
+        # Keep the wrapper-level bookkeeping consistent with `Metric.forward`: a `forward`
+        # call counts as one update and invalidates any cached `compute` result.
+        self._computed = None
+        self._update_count += 1
+
+        size = self._determine_size(args, kwargs)
+        batch_values: list[Tensor] = []
+
+        for idx in range(self.num_bootstraps):
+            sample_idx = self._sample_index(size)
+            new_args, new_kwargs = self._index_inputs(args, kwargs, sample_idx)
+            metric = cast(Metric, self.metrics[idx])
+
+            if sample_idx.numel() == 0:
+                # `update` skips empty resamples and leaves the accumulated replica untouched.
+                # An empty resample carries no batch statistics, so return the default (reset)
+                # metric value from an isolated copy instead of feeding empty tensors to an
+                # update (some metrics raise while reshaping empty inputs).
+                scratch = deepcopy(metric)
+                scratch.reset()
+                batch_value = scratch.compute()
+            elif metric.full_state_update is False and not metric.dist_sync_on_step:
+                batch_value = self._forward_reduce_replica(metric, *new_args, **new_kwargs)
+            else:
+                batch_value = metric.forward(*new_args, **new_kwargs)
+            batch_values.append(batch_value)
+
+        computed_vals = torch.stack(batch_values, dim=0)
+        output = self._aggregate(computed_vals)
+        self._forward_cache = output
+        return output
 
     def reset(self) -> None:
         """Reset the state of the base metric."""
